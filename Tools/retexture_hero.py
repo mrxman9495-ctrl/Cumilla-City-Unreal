@@ -80,23 +80,60 @@ def colour_at(p):
         tone = 0.92 + 0.10*np.clip((y-1.5)*2, 0, 1) + 0.04*np.sin(x*140+y*90)
         col[skin] = shade((168, 116, 82), tone[skin]*(0.97+0.03*grain[skin]))
         # hair: top + back of head, strand streaks, neat hairline
-        hair = skin & (y > 1.665) & ((y > 1.725) | (z < 0.045))
+        hair = skin & (((y > 1.724 + 0.35*ax**2) & (z > 0.02) & ~((ax > 0.080) & (y < 1.715))) | ((y > 1.665) & (z <= 0.02))
+                       | ((y > 1.685) & (ax > 0.072) & (z > 0.02)))  # top/back/sideburns
         if hair.any():
             strands = 0.75 + 0.45*np.abs(np.sin(x[hair]*260 + y[hair]*60))
             col[hair] = shade((24, 18, 15), strands)
-        # face detail on the front of the head
-        face = skin & (z > 0.055) & (y > 1.55) & (y < 1.72) & (ax < 0.085)
+        # Face detail, aligned to the model's own Eyes/Eyebrows meshes:
+        # eyes y 1.684-1.714 (centres x +-0.034), brows y 1.695-1.725,
+        # nose tip z-max at y ~1.65, mouth ~1.608, chin ~1.565.
+        face = skin & (z > 0.030) & (y > 1.545) & (y < 1.745) & (ax < 0.095)
         if face.any():
-            fx, fy = x[face], y[face]
+            fx, fy, fz = x[face], y[face], z[face]
+            fax = np.abs(fx)
             c = col[face]
-            brow = (np.abs(fy-1.690) < 0.0035) & (np.abs(np.abs(fx)-0.033) < 0.016)
-            eye  = (np.abs(fy-1.671) < 0.0032) & (np.abs(np.abs(fx)-0.032) < 0.009)
-            nose = (np.abs(fx) < 0.010) & (fy > 1.605) & (fy < 1.665)
-            lips = (np.abs(fy-1.590) < 0.004) & (np.abs(fx) < 0.017)
-            beard = (fy < 1.605) & (fy > 1.545) & (np.abs(fx) > 0.018)
-            c[beard] *= 0.72
-            c[nose] *= 1.07
-            c[brow] = (52, 38, 30); c[eye] = (40, 28, 22); c[lips] = (140, 88, 74)
+            def ellipse(cx, cy, rx, ry):
+                return ((fax-cx)/rx)**2 + ((fy-cy)/ry)**2 < 1
+            # cheek / temple / jaw shading for form
+            c[ellipse(0.052, 1.645, 0.026, 0.030)] *= 0.94
+            c[(fy < 1.585) & (fax > 0.030)] *= 0.92          # jaw shadow
+            # eye sockets + eyelid crease (eyeball mesh sits on top)
+            c[ellipse(0.034, 1.699, 0.021, 0.016)] *= 0.82
+            lid = ellipse(0.034, 1.708, 0.018, 0.004)
+            c[lid] *= 0.62
+            under = ellipse(0.034, 1.686, 0.016, 0.004)
+            c[under] *= 0.88
+            # strong brows under the brow mesh, tapered
+            brow = (np.abs(fy - (1.716 - 0.10*np.abs(fax-0.035))) < 0.0055) & \
+                   (fax > 0.014) & (fax < 0.058)
+            strands = 0.8 + 0.35*np.abs(np.sin(fx*700))
+            c[brow] = shade((30, 21, 16), strands[brow])
+            # nose: bridge highlight, side shadow, nostrils, tip
+            bridge = (fax < 0.008) & (fy > 1.645) & (fy < 1.705)
+            c[bridge] *= 1.10
+            side = (fax > 0.011) & (fax < 0.020) & (fy > 1.630) & (fy < 1.690)
+            c[side] *= 0.86
+            nostril = ellipse(0.0100, 1.6455, 0.0032, 0.0019)
+            c[nostril] *= 0.68
+            c[ellipse(0.0, 1.652, 0.013, 0.010)] *= 1.06     # nose tip light
+            # lips: upper darker, lower fuller, mouth line, corners
+            upper = ellipse(0.0, 1.6125, 0.021, 0.0048)
+            lower = ellipse(0.0, 1.6035, 0.018, 0.0052)
+            c[upper] = (128, 72, 62); c[lower] = (152, 92, 78)
+            mouth = (np.abs(fy-1.608) < 0.0011) & (fax < 0.019)
+            c[mouth] *= 0.72
+            # moustache + light beard/stubble on jaw and chin
+            stubble_noise = np.abs(np.sin(fx*12731.7 + fy*9176.3)*43758.5) % 1 > 0.42
+            moustache = (fy > 1.615) & (fy < 1.626) & (fax < 0.024) & stubble_noise
+            beard = (((fy < 1.600) & (fy > 1.548) & (fax > 0.016)) |
+                     ((fy < 1.582) & (fy > 1.548) & (fax <= 0.016))) & stubble_noise
+            c[moustache | beard] *= 0.72
+            # ears: rim light + inner shadow
+            ear = (fax > 0.076) & (fy > 1.635) & (fy < 1.715) & (fz > -0.02)
+            c[ear] *= 0.94
+            inner = ear & (fax > 0.084) & (fy > 1.655) & (fy < 1.695)
+            c[inner] *= 0.74
             col[face] = c
 
     # ---------- sneakers ----------
@@ -193,16 +230,40 @@ def colour_at(p):
         col[hood] = c
     return np.clip(col, 0, 255)
 
-def rasterise(tris_pos, tris_uv, size, painter=None):
+def colour_kind(p, kind):
+    """Preview colours for the separate Eyes / Eyebrows meshes."""
+    if kind == 'brows':
+        s = 0.8 + 0.35*np.abs(np.sin(p[:,0]*700))
+        return shade((30, 21, 16), s)
+    if kind == 'eyes':
+        x, y, z = p[:,0], p[:,1], p[:,2]
+        c = shade((238, 236, 230), 0.92 + 0.08*np.clip(z*8, 0, 1))  # whites
+        d = np.sqrt((np.abs(x)-0.034)**2 + (y-1.699)**2)
+        iris = (d < 0.0075) & (z > 0.068)
+        pupil = (d < 0.0035) & (z > 0.072)
+        glint = (np.abs(np.abs(x)-0.0315) < 0.0016) & (np.abs(y-1.7025) < 0.0016) & (z > 0.072)
+        c[iris] = (74, 44, 26)      # dark brown iris
+        c[pupil] = (12, 9, 8)
+        c[glint] = (255, 255, 255)
+        return c
+    return colour_at(p)
+
+def rasterise(tris_pos, tris_uv, size, painter=None, kinds=None, view=None):
     """Fill an image by barycentric interpolation. painter=None -> UV texture;
     painter='front'/'back' -> shaded preview with depth buffer."""
     W, H = size
     img = np.zeros((H, W, 3), np.uint8) if painter is None else \
         np.tile(np.array([24, 28, 38], np.uint8), (H, W, 1))
     depth = np.full((H, W), -1e9)
-    for pos, uv in zip(tris_pos, tris_uv):
+    for ti, (pos, uv) in enumerate(zip(tris_pos, tris_uv)):
+        kind = kinds[ti] if kinds else 'body'
         if painter is None:
+            if kind != 'body':
+                continue
             pts = np.stack([uv[:,0]*W, uv[:,1]*H], 1)
+        elif view is not None:  # closeup: view=(x0,x1,y0,y1) in metres
+            px = (pos[:,0]-view[0])/(view[1]-view[0])*W
+            pts = np.stack([px, H-(pos[:,1]-view[2])/(view[3]-view[2])*H], 1)
         else:
             px = (pos[:,0]+0.95)/1.9*(W-60)+30
             if painter == 'back':
@@ -237,7 +298,7 @@ def rasterise(tris_pos, tris_uv, size, painter=None):
             n = np.cross(pos[1]-pos[0], pos[2]-pos[0])
             n = n / (np.linalg.norm(n) + 1e-9)
             light = 0.62 + 0.38*abs(n[2]) + 0.10*n[1]
-            img[ys, xs] = np.clip(colour_at(p[keep]) * light, 0, 255)
+            img[ys, xs] = np.clip(colour_kind(p[keep], kind) * light, 0, 255)
         else:
             idx = np.where(m)
             img[idx[0]+lo[1], idx[1]+lo[0]] = colour_at(p)
@@ -245,20 +306,27 @@ def rasterise(tris_pos, tris_uv, size, painter=None):
 
 def main():
     gltf, buf = load_glb(GLB)
-    body = [m for m in gltf['meshes'] if m.get('name','').startswith('Sphere')][0]
-    prim = body['primitives'][0]
-    pos = acc(gltf, buf, prim['attributes']['POSITION'])
-    uv = acc(gltf, buf, prim['attributes']['TEXCOORD_0'])
-    idx = acc(gltf, buf, prim['indices']).flatten().astype(int)
-    tris_pos = [pos[idx[t:t+3]] for t in range(0, len(idx)-2, 3)]
-    tris_uv = [uv[idx[t:t+3]] for t in range(0, len(idx)-2, 3)]
+    tris_pos, tris_uv, kinds = [], [], []
+    kind_of = {'Face': 'brows', 'Face.001': 'eyes'}  # Eyebrows / Eyes nodes
+    for mesh in gltf['meshes']:
+        prim = mesh['primitives'][0]
+        pos = acc(gltf, buf, prim['attributes']['POSITION'])
+        uv = acc(gltf, buf, prim['attributes']['TEXCOORD_0'])
+        idx = acc(gltf, buf, prim['indices']).flatten().astype(int)
+        kind = kind_of.get(mesh.get('name', ''), 'body')
+        for t in range(0, len(idx)-2, 3):
+            tris_pos.append(pos[idx[t:t+3]]); tris_uv.append(uv[idx[t:t+3]])
+            kinds.append(kind)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    rasterise(tris_pos, tris_uv, (TEX, TEX)).save(OUT)
+    rasterise(tris_pos, tris_uv, (TEX, TEX), kinds=kinds).save(OUT)
     print(f"wrote {OUT} {TEX}px, {len(tris_pos)} tris")
     for name in ('front', 'back'):
-        rasterise(tris_pos, tris_uv, (780, 1140), painter=name) \
+        rasterise(tris_pos, tris_uv, (780, 1140), painter=name, kinds=kinds) \
             .save(PREVIEW.replace('Preview', f'Preview_{name}'))
-    print("previews written")
+    rasterise(tris_pos, tris_uv, (760, 920), painter='front', kinds=kinds,
+              view=(-0.145, 0.145, 1.50, 1.85)) \
+        .save(PREVIEW.replace('Preview', 'Preview_face'))
+    print("previews written (front, back, face closeup)")
 
 if __name__ == '__main__':
     main()
