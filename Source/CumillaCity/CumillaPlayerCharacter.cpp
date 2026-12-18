@@ -42,6 +42,16 @@ ACumillaPlayerCharacter::ACumillaPlayerCharacter()
 void ACumillaPlayerCharacter::BeginPlay()
 {
     Super::BeginPlay();
+    for (auto& PartColor : HeroParts)
+    {
+        if (!PartColor.Key || !HeroBaseMaterial) continue;
+        if (UMaterialInstanceDynamic* MID =
+                UMaterialInstanceDynamic::Create(HeroBaseMaterial, this))
+        {
+            MID->SetVectorParameterValue(TEXT("Color"), PartColor.Value);
+            PartColor.Key->SetMaterial(0, MID);
+        }
+    }
     if (APlayerController* PC = Cast<APlayerController>(Controller))
     {
         if (UEnhancedInputLocalPlayerSubsystem* Subsystem =
@@ -93,17 +103,16 @@ void ACumillaPlayerCharacter::BuildHeroVisual()
 {
     UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
     UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-    UMaterialInterface* Base = LoadObject<UMaterialInterface>(
+    HeroBaseMaterial = LoadObject<UMaterialInterface>(
         nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-    if (!Cube || !Base) return;
+    if (!Cube || !HeroBaseMaterial) return;
     auto Part = [&](USceneComponent* Parent, UStaticMesh* Mesh, const FVector& Pos,
                     const FVector& Size, const FLinearColor& Color,
                     const FRotator& Rot = FRotator::ZeroRotator) {
         UStaticMeshComponent* C = CreateDefaultSubobject<UStaticMeshComponent>(
-            *FString::Printf(TEXT("HeroPart%d"), GetComponents().Num()));
+            *FString::Printf(TEXT("HeroPart%d"), HeroPartCounter++));
         C->SetStaticMesh(Mesh);
-        UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Base, this);
-        if (MID) { MID->SetVectorParameterValue(TEXT("Color"), Color); C->SetMaterial(0, MID); }
+        HeroParts.Emplace(C, Color); // material applied in BeginPlay
         C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         C->SetupAttachment(Parent ? Parent : RootComponent);
         C->SetRelativeLocation(Pos);
@@ -161,10 +170,11 @@ void ACumillaPlayerCharacter::Tick(float DeltaSeconds)
         if (PC->WasInputKeyJustPressed(EKeys::SpaceBar)) Jump();
         if (PC->WasInputKeyJustPressed(EKeys::C)) ToggleCrouch();
         if (PC->WasInputKeyJustPressed(EKeys::F)) DoPunch();
-        bSprint = bSprint || PC->IsInputKeyDown(EKeys::LeftShift);
+        bKeyboardSprint = PC->IsInputKeyDown(EKeys::LeftShift);
     }
     if (Input.Size() > 1.f) Input = Input.GetSafeNormal();
-    GetCharacterMovement()->MaxWalkSpeed = bCrouching ? 240.f : (bSprint ? 820.f : 520.f);
+    GetCharacterMovement()->MaxWalkSpeed =
+        bCrouching ? 240.f : ((bSprint || bKeyboardSprint) ? 820.f : 520.f);
     if (!Input.IsNearlyZero() && Controller)
     {
         const FRotator YawRot(0.f, Controller->GetControlRotation().Yaw, 0.f);

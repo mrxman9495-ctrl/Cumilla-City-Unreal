@@ -10,6 +10,12 @@
 #include "Engine/ExponentialHeightFog.h"
 #include "GameFramework/PlayerStart.h"
 #include "Kismet/GameplayStatics.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 ACumillaWorldBuilder::ACumillaWorldBuilder()
 {
@@ -20,6 +26,7 @@ UMaterialInterface* ACumillaWorldBuilder::Mat(const FLinearColor& Color)
 {
     const FString Key = Color.ToString();
     if (UMaterialInterface** Found = MaterialCache.Find(Key)) return *Found;
+    if (!BaseMaterial) return nullptr;
     UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(BaseMaterial, this);
     if (MID) MID->SetVectorParameterValue(TEXT("Color"), Color);
     MaterialCache.Add(Key, MID);
@@ -60,6 +67,7 @@ AActor* ACumillaWorldBuilder::Box(const FVector& Pos, const FVector& Size, const
 void ACumillaWorldBuilder::Sign(const FString& Text, const FVector& Pos, float Width,
                                const FLinearColor& Bg, const FLinearColor& Fg, float YawDeg)
 {
+    if (!GetWorld()) return;
     const FRotator Rot(0.f, YawDeg, 0.f);
     Box(Pos, FVector(Width, 24.f, 130.f), Bg, Rot);
     const FVector Fwd = Rot.Vector();
@@ -205,21 +213,29 @@ AActor* ACumillaWorldBuilder::Vehicle(const FString& Kind, float X, float LaneY,
     return Root;
 }
 
-AActor* ACumillaWorldBuilder::Pedestrian(float X, float Y, const FLinearColor& Panjabi)
+AActor* ACumillaWorldBuilder::Pedestrian(float X, float Y, const FCumillaNpcStyle& Style)
 {
     AActor* Root = GetWorld()->SpawnActor<AActor>(FVector(X, Y, 0.f), FRotator::ZeroRotator);
     if (!Root) return nullptr;
     USceneComponent* Scene = NewObject<USceneComponent>(Root);
     Root->SetRootComponent(Scene);
     Scene->RegisterComponent();
-    auto B = [&](const FVector& P, const FVector& S, const FLinearColor& C) {
-        AttachBox(this, Root, CubeMesh, Mat(C), P, S);
+    auto B = [&](const FVector& P, const FVector& Sz, const FLinearColor& C) {
+        AttachBox(this, Root, CubeMesh, Mat(C), P, Sz);
     };
+    const float S = Style.HeightScale;
     const FLinearColor Skin(0.55f, 0.36f, 0.24f);
-    B(FVector(0, 0, 105), FVector(42, 58, 118), Panjabi);            // panjabi body
-    B(FVector(0, 0, 38), FVector(38, 50, 76), FLinearColor(0.92f, 0.90f, 0.84f)); // pajama
-    B(FVector(0, 38, 108), FVector(30, 20, 92), Panjabi * 0.92f);    // arms
-    B(FVector(0, -38, 108), FVector(30, 20, 92), Panjabi * 0.92f);
+    const float TopH = Style.bLongTop ? 118.f : 82.f;
+    const float TopZ = Style.bLongTop ? 105.f : 122.f;
+    B(FVector(0, 0, TopZ * S), FVector(42, 58, TopH) * S, Style.Top);       // panjabi/shirt/sari
+    B(FVector(0, 0, 38 * S), FVector(38, 50, 76) * S, Style.Bottom);        // pajama/lungi/pants
+    B(FVector(0, 38 * S, 108 * S), FVector(30, 20, 92) * S, Style.Top * 0.92f);  // arms
+    B(FVector(0, -38 * S, 108 * S), FVector(30, 20, 92) * S, Style.Top * 0.92f);
+    if (Style.bBackpack)
+        B(FVector(-30 * S, 0, 125 * S), FVector(22, 44, 62) * S, Style.Accent);
+    if (Style.Role == ECumillaNpcRole::Rickshawala ||
+        Style.Role == ECumillaNpcRole::FruitVendor)
+        B(FVector(0, 0, 168 * S), FVector(44, 60, 14) * S, Style.Accent);   // gamchha on shoulder
     UStaticMeshComponent* Head = NewObject<UStaticMeshComponent>(Root);
     Head->SetStaticMesh(SphereMesh);
     Head->SetMaterial(0, Mat(Skin));
@@ -227,9 +243,13 @@ AActor* ACumillaWorldBuilder::Pedestrian(float X, float Y, const FLinearColor& P
     Head->RegisterComponent();
     Head->AttachToComponent(Root->GetRootComponent(),
                             FAttachmentTransformRules::KeepRelativeTransform);
-    Head->SetRelativeLocation(FVector(0, 0, 188));
-    Head->SetRelativeScale3D(FVector(0.46f, 0.46f, 0.52f));
-    B(FVector(-4, 0, 214), FVector(40, 46, 20), FLinearColor(0.06f, 0.05f, 0.05f)); // hair
+    Head->SetRelativeLocation(FVector(0, 0, 188 * S));
+    Head->SetRelativeScale3D(FVector(0.46f, 0.46f, 0.52f) * S);
+    if (Style.bHeadCover)
+        B(FVector(-2 * S, 0, 206 * S), FVector(44, 50, 30) * S, Style.Accent); // tupi / hijab cover
+    else
+        B(FVector(-4 * S, 0, 214 * S), FVector(40, 46, 20) * S,
+          FLinearColor(0.06f, 0.05f, 0.05f));                                   // hair
     return Root;
 }
 
@@ -429,35 +449,33 @@ void ACumillaWorldBuilder::BuildWorld()
         M.LaneY = S.Lane;
         Movers.Add(M);
     }
-    // Panjabi pedestrians on footpaths.
-    const TArray<FLinearColor> Panjabis = {
-        FLinearColor(0.94f, 0.92f, 0.86f), FLinearColor(0.55f, 0.72f, 0.88f),
-        FLinearColor(0.62f, 0.82f, 0.66f), FLinearColor(0.88f, 0.76f, 0.58f),
-        FLinearColor(0.30f, 0.34f, 0.48f), FLinearColor(0.80f, 0.62f, 0.70f)};
-    for (int32 i = 0; i < 18; ++i)
+    // Street people with role variety (CumillaNPC.h): panjabi elders,
+    // shopkeepers, fruit vendors, rickshawala, women, students.
+    const TArray<FCumillaNpcStyle>& NpcStyles = CumillaNpcStyles();
+    for (int32 i = 0; i < 24; ++i)
     {
         const float Side = (i % 2) ? 860.f : -860.f;
         FCumillaMover M;
-        M.Actor = Pedestrian(-1600.f + i * 640.f, Side + ((i % 3) - 1) * 60.f,
-                             Panjabis[i % Panjabis.Num()]);
-        M.Speed = ((i % 3) == 0 ? -1.f : 1.f) * (150.f + (i % 4) * 28.f);
+        M.Actor = Pedestrian(-2000.f + i * 560.f, Side + ((i % 3) - 1) * 60.f,
+                             NpcStyles[i % NpcStyles.Num()]);
+        M.Speed = ((i % 3) == 0 ? -1.f : 1.f) * (140.f + (i % 4) * 26.f);
         M.bPedestrian = true;
         M.Phase = i * 1.7f;
         Movers.Add(M);
     }
+    // Stationary people at their spots: fruit vendor by the cart,
+    // shopkeepers at shopfronts, rickshawala beside a parked rickshaw.
+    Pedestrian(900.f, 760.f, NpcStyles[6]);    // fruit vendor at cart
+    Pedestrian(300.f, 1080.f, NpcStyles[4]);   // shopkeeper
+    Pedestrian(2100.f, -1080.f, NpcStyles[5]); // shopkeeper
+    Pedestrian(-300.f, 700.f, NpcStyles[8]);   // rickshawala
+    Vehicle(TEXT("rickshaw"), -300.f, 560.f, 1.f);
     BuildOsmDistrict();
 }
 
 // ---- Real winding Cumilla network from OpenStreetMap (ODbL) ----
 // Roads/buildings/water are instanced boxes following the true OSM
 // polylines (aka-baka, not a grid). Scale 40cm per real metre.
-#include "CumillaRoute.h"
-#include "Dom/JsonObject.h"
-#include "Serialization/JsonReader.h"
-#include "Serialization/JsonSerializer.h"
-#include "Components/InstancedStaticMeshComponent.h"
-#include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
 
 static UInstancedStaticMeshComponent* MakeISM(AActor* Owner, UStaticMesh* Mesh,
                                               UMaterialInterface* Material)

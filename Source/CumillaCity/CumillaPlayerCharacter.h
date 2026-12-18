@@ -57,10 +57,16 @@ protected:
 
     FVector2D TouchMove = FVector2D::ZeroVector;
     bool bSprint = false;
+    bool bKeyboardSprint = false;
     bool bCrouching = false;
     float PunchTimer = 0.f;
     bool bMissionDone = false;
     class USceneComponent* RightArmPivot = nullptr;
+    // Hero part colours, applied as dynamic materials in BeginPlay
+    // (UMaterialInstanceDynamic cannot be created in the constructor).
+    TArray<TPair<class UStaticMeshComponent*, FLinearColor>> HeroParts;
+    class UMaterialInterface* HeroBaseMaterial = nullptr;
+    int32 HeroPartCounter = 0;
     void BuildHeroVisual();
     void Move(const struct FInputActionValue& Value);
     void Look(const struct FInputActionValue& Value);

@@ -28,6 +28,19 @@ Implemented in C++ (procedural, original, no copied assets):
 - Android config: package com.xeno.cumillacity.unreal, version 0.2.0,
   arm64, landscape, Low renderer preset (no Lumen/virtual shadows).
 
+Added 2026-12-18 (slow gradual step):
+- Hero retexture: Tools/retexture_hero.py paints the CC0 hero body
+  texture into the XENO look (black hoodie, white X on back, black
+  cargo, white sneakers, warmer skin) ->
+  Content/Models/Textures/T_Hero_XenoHoodie_BaseColor.png (1024px)
+  with front/back previews. Import as body base colour in editor.
+- NPC variety: Source/CumillaCity/CumillaNPC.h style table (panjabi,
+  shopkeeper, fruit vendor, rickshawala, woman sari/burqa colours,
+  student+backpack) driving 24 walking + 4 stationary street people.
+- Compile-risk fixes by review: dynamic materials moved out of the
+  character constructor into BeginPlay, keyboard sprint no longer
+  sticks on, mid-file includes moved to top, null guards in Mat/Sign.
+
 Placeholder / not done: all geometry is basic-shape procedural (stylized,
 NOT photorealistic). Photorealism needs original GLB models, photo PBR
 textures, skeletal characters/animation, interiors and audio. Bangla sign
@@ -37,10 +50,13 @@ the world builds itself in C++ at BeginPlay, so an empty map named
 
 ## Why no APK from the Muse workspace (checked 2026-12-18)
 
-- Unreal Engine cannot be downloaded here without an Epic account:
-  the Linux precompiled build (20-30 GB zip) is behind Epic sign-in, and
-  the GitHub source repo EpicGames/UnrealEngine returns 404 for
-  mrxman9495-ctrl (account not linked to Epic).
+- UPDATE 2026-12-18 later: the owner's Epic account (SwiftCookie9835)
+  is now linked to GitHub mrxman9495-ctrl, the @EpicGames org invite was
+  accepted, and EpicGames/UnrealEngine API access verifies 200 (branch
+  5.4 exists; repo size ~40.5 GB). The Linux precompiled build
+  (~25 GB zip, ~43 GB uncompressed) still needs an interactive Epic
+  sign-in session to download, which this workspace does not have, and
+  cloning+building the 40.5 GB source here is not feasible either.
 - This workspace: 7.8 GiB RAM total, 4 cores, no GPU, 126 GB free disk.
   Epic's Linux minimum is 32 GB RAM + RTX-class GPU. Even with the engine
   downloaded, editor cook/shader compile + Android packaging would run
@@ -48,8 +64,7 @@ the world builds itself in C++ at BeginPlay, so an empty map named
 
 ## Routes to a real APK
 
-1. Owner signs in to Epic (free account) and links GitHub
-   (epicgames.com -> Account -> Connections -> GitHub), then either:
+1. Epic<->GitHub linking is DONE (2026-12-18). Next, either:
    a. a cloud/remote build machine with 32 GB+ RAM and a GPU packages
       Android arm64, or
    b. a PC with Unreal 5.4 + Android SDK/NDK/JDK 17 opens this project,

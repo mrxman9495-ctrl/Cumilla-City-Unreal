@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "CumillaNPC.h"
 #include "CumillaWorldBuilder.generated.h"
 
 class UStaticMesh;
@@ -58,7 +59,7 @@ private:
     void Tree(float X, float Y, float S);
     void Lamp(float X, float Y);
     AActor* Vehicle(const FString& Kind, float X, float LaneY, float Dir);
-    AActor* Pedestrian(float X, float Y, const FLinearColor& Panjabi);
+    AActor* Pedestrian(float X, float Y, const FCumillaNpcStyle& Style);
     void BuildWorld();
     void BuildOsmDistrict();
     void BuildStadium(const FVector& Center);
