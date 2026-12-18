@@ -27,7 +27,14 @@ public:
     virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Cumilla|Outfit")
-    ECumillaOutfit CurrentOutfit = ECumillaOutfit::BunnySuit;
+    ECumillaOutfit CurrentOutfit = ECumillaOutfit::ArifCasual;
+
+    int32 Money = 2500;
+    virtual void Tick(float DeltaSeconds) override;
+    void SetTouchMove(const FVector2D& V) { TouchMove = V; }
+    void SetSprint(bool bOn) { bSprint = bOn; }
+    void ToggleCrouch();
+    void DoPunch();
 
 protected:
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Camera")
@@ -48,6 +55,13 @@ protected:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Input")
     UInputAction* JumpAction;
 
+    FVector2D TouchMove = FVector2D::ZeroVector;
+    bool bSprint = false;
+    bool bCrouching = false;
+    float PunchTimer = 0.f;
+    bool bMissionDone = false;
+    class USceneComponent* RightArmPivot = nullptr;
+    void BuildHeroVisual();
     void Move(const struct FInputActionValue& Value);
     void Look(const struct FInputActionValue& Value);
 };

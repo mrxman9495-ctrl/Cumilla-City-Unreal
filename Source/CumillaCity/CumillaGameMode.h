@@ -9,4 +9,5 @@ class CUMILLACITY_API ACumillaGameMode : public AGameModeBase
     GENERATED_BODY()
 public:
     ACumillaGameMode();
+    virtual void BeginPlay() override;
 };
